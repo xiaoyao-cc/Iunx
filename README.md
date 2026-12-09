@@ -24,7 +24,7 @@
 
    需要 Node 18 以上。第一次运行 Windows 会问一次防火墙，允许专用网络就行。不想敲命令，双击 `scripts\start.bat` 也一样。
 
-2. 手机装上 [docs/Iunx.apk](docs/Iunx.apk)，连上和电脑同一个 Wi-Fi。
+2. 手机装上 [Iunx.apk](https://github.com/xiaoyao-cc/Iunx/releases/latest/download/Iunx.apk)，连上和电脑同一个 Wi-Fi。
 
 3. 打开 Iunx，点右上角「添加电脑」，填电脑的 IP（比如 `192.168.1.5`），点「检测并保存」。只填 IP 就行，端口默认是 8765。
 
