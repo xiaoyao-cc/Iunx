@@ -19,3 +19,8 @@ __tests__/
 *.test.*
 *.spec.*
 coverage/
+
+# 编辑器
+.idea/
+.vscode/
+*.iml

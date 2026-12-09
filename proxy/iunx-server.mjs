@@ -21,7 +21,7 @@ export function startMobileServer() {
   server.on('upgrade', web.upgrade.bind(web))
   server.once('error', e => { console.error('Iunx 手机服务启动失败：' + e.message); process.exitCode = 1 })
   server.listen(port(), '0.0.0.0', () => {
-    console.log('Iunx 手机服务已启动，手机 App 里填 电脑IP:' + port())
+    console.log('Iunx 手机服务已启动，手机 App 里填 电脑IP:' + server.address().port)
   })
   const stop = () => { server.close(); server.closeAllConnections() }
   process.once('SIGINT', stop)
