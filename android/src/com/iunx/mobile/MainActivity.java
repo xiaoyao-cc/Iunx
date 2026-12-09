@@ -35,6 +35,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -84,6 +86,7 @@ public class MainActivity extends Activity {
     private static final long PREVIEW_STALE = 8000L;  // ms: a frame older than this gives way to the static cover
     private static final long PREVIEW_RETRY = 5000L;  // ms: how long to wait after a gateway dropped the stream
     private static final long FRAME_REST = 300L;      // ms: how long a frame is left alone after leaving the screen
+    private static final long AWAY_STAY = 2400L;      // ms: how long the offline notice stays after the last tap
 
     private SharedPreferences prefs;
     private LinearLayout body;
@@ -106,6 +109,34 @@ public class MainActivity extends Activity {
     private final Map<String, HttpURLConnection> streams = new ConcurrentHashMap<String, HttpURLConnection>(); // to close when the screen goes away
     /** The cards on screen, so a new screenshot can be swapped into one without rebuilding the list under the user's finger. */
     private final Map<String, LiveSpot> spots = new ConcurrentHashMap<String, LiveSpot>();
+    private View headerRow;
+    /** The notice that drops in from the top when an offline computer is tapped; null while there is none. */
+    private View away;
+    private boolean awayLeaving;                      // it is sliding back out, so another tap has to bring it down again
+    private final Runnable awayEnter = new Runnable() {
+        @Override public void run() {
+            if (away == null || awayLeaving) return;
+            away.setTranslationY(-away.getHeight());
+            away.animate().translationY(0f).alpha(1f).setDuration(280)
+                    .setInterpolator(new OvershootInterpolator(1.2f)).start();
+        }
+    };
+    private final Runnable awayHide = new Runnable() {
+        @Override public void run() {
+            if (away == null || isFinishing() || isDestroyed()) return;
+            awayLeaving = true;
+            away.animate().translationY(-away.getHeight()).alpha(0f).setDuration(220)
+                    .setInterpolator(new AccelerateInterpolator()).withEndAction(awayDrop).start();
+        }
+    };
+    private final Runnable awayDrop = new Runnable() {
+        @Override public void run() {
+            if (away == null) return;
+            ((ViewGroup) away.getParent()).removeView(away);
+            away = null;
+            awayLeaving = false;
+        }
+    };
     private volatile boolean foreground;
 
     private final class LiveSpot {
@@ -241,6 +272,7 @@ public class MainActivity extends Activity {
         header.addView(logo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(addPill());
         root.addView(header);
+        headerRow = header;
 
         ScrollView scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -636,7 +668,13 @@ public class MainActivity extends Activity {
         arrow.rightMargin = dp(this, 14);
         card.addView(chevron, arrow);
 
-        card.setOnClickListener(v -> openUrl(s.url()));
+        card.setOnClickListener(v -> {
+            // An offline computer does not open: the notice says so instead of a page that cannot load.
+            if (Boolean.FALSE.equals(state)) {
+                showAwayNotice();
+                checkAll();
+            } else openUrl(s.url());
+        });
         card.setOnLongClickListener(v -> {
             showMenu(s);
             return true;
@@ -668,6 +706,57 @@ public class MainActivity extends Activity {
 
     private void openUrl(String url) {
         startActivity(new Intent(this, WebActivity.class).putExtra("url", url));
+    }
+
+    /**
+     * Says from the top of the screen that this computer is offline. The notice drops in once; a tap while it is
+     * there only makes it stay longer, and it leaves by itself when the time is up.
+     */
+    private void showAwayNotice() {
+        if (away == null) {
+            away = awayNotice();
+            FrameLayout content = findViewById(android.R.id.content);
+            FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            // Just under the header row, so it covers neither the name nor the button there.
+            params.topMargin = headerRow.getBottom() + dp(this, 2);
+            away.setAlpha(0f);
+            content.addView(away, params);
+            // Its height is known only once it is laid out, and the slide starts from a full height above.
+            away.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b, int oldl, int oldt, int oldr, int oldb) {
+                    v.removeOnLayoutChangeListener(this);
+                    awayEnter.run();
+                }
+            });
+        } else if (awayLeaving) {
+            away.animate().cancel();
+            awayLeaving = false;
+            awayEnter.run();
+        }
+        ui.removeCallbacks(awayHide);
+        ui.postDelayed(awayHide, AWAY_STAY);
+    }
+
+    /** A small white pill: a sleeping face, then the reason. */
+    private View awayNotice() {
+        LinearLayout notice = new LinearLayout(this);
+        notice.setOrientation(LinearLayout.HORIZONTAL);
+        notice.setGravity(Gravity.CENTER_VERTICAL);
+        notice.setPadding(dp(this, 18), dp(this, 11), dp(this, 22), dp(this, 11));
+        notice.setBackground(rounded(Color.WHITE, dp(this, 28), 0));
+        notice.setElevation(dp(this, 6));
+        notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        notice.addView(text(this, "( ˘ω˘ )zzZ", 13, MUTED, false));
+        notice.addView(text(this, "该设备已离线", 14, INK, true), margins(this, 10, 0, 0, 0));
+        notice.setContentDescription("该设备已离线");
+        return notice;
+    }
+
+    @Override
+    protected void onDestroy() {
+        ui.removeCallbacks(awayHide);
+        super.onDestroy();
     }
 
     private void showMenu(final Server s) {
