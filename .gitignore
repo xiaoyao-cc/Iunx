@@ -11,3 +11,11 @@ compiled.zip
 .DS_Store
 Thumbs.db
 node_modules/
+
+# 测试代码与用例
+tests/
+test/
+__tests__/
+*.test.*
+*.spec.*
+coverage/

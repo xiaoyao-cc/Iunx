@@ -1,0 +1,48 @@
+:root { --phone-safe-top: max(25px, env(safe-area-inset-top, 0px)); --phone-bar: calc(49px + var(--phone-safe-top)); }
+html.phone-web, .phone-web body { height: 100%; overscroll-behavior: none; overflow: hidden; }
+.phone-web body { position: fixed; inset: 0; margin: 0; }
+.phone-web :is(#root, #app, [data-dsh-root]) { height: 100%; }
+.phone-web.phone-editing, .phone-web.phone-editing body { height: var(--phone-edit-height) !important; bottom: auto; }
+.phone-web header:has([class*="_titleRow"], [class*="_crumbs"]), .phone-web [class*="_leadingSeat"] { display: none !important; }
+.phone-web [class*="_scrollBody"] { padding-top: var(--phone-bar) !important; }
+.phone-web [class*="_sidebarCol"] { padding-top: var(--phone-safe-top) !important; box-sizing: border-box; }
+.phone-web [class*="_composerSeat"] {
+  padding-inline: clamp(14px, 8vw, 40px) !important;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+}
+/* DSH gives the welcome-page draft a fixed 52px floor, sized for two 24px lines. The line height follows the font
+   setting, so with a larger font the placeholder's second line was cut off. Size the floor from the real line height. */
+.phone-web [class*="_hero"] [class*="_grow"] > [class*="_input"] { min-height: calc(4px + 2lh) !important; }
+#phone-bar, .phone-entry header {
+  position: fixed; z-index: 1000; inset: 0 0 auto; display: flex; align-items: center; gap: 7px;
+  box-sizing: border-box; height: var(--phone-bar); padding: var(--phone-safe-top) 12px 0;
+  background: var(--phone-surface, #fff); color: var(--phone-ink, #16181d); border-bottom: 1px solid rgba(125,130,145,.18);
+  font: 16px/1.3 Roboto, "Microsoft YaHei", system-ui, sans-serif;
+}
+#phone-bar[hidden] { display: none; }
+#phone-bar button {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 44px;
+  min-height: 44px; padding: 0 5px; background: transparent; border: 0; border-radius: 8px;
+  font: inherit; color: inherit; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+#phone-bar button:active { background: rgba(125,130,145,.13); }
+#phone-bar strong { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#phone-bar :focus-visible, .phone-entry :focus-visible { outline: 2px solid #477ce1; outline-offset: 2px; }
+.phone-web .phone-attachment { color: inherit; }
+.phone-web .phone-attachment svg { width: 18px; height: 18px; }
+.phone-web .phone-attachment + button[hidden] { display: none !important; }
+@media (prefers-color-scheme: dark) {
+  .phone-android #phone-bar::before, .phone-android [class*="_sidebarCol"]::before {
+    content: ""; position: absolute; inset: 0 0 auto; height: var(--phone-safe-top);
+    background: #23262b; pointer-events: none;
+  }
+}
+.phone-entry { margin: 0; background: #fff; color: #17191e; font: 16px/1.55 Roboto, "Microsoft YaHei", system-ui, sans-serif; }
+.phone-entry header { padding-inline: 18px; }
+.phone-entry main { width: min(90%, 26rem); margin: calc(var(--phone-bar) + 2.5rem) auto 1rem; }
+.phone-entry h1 { font-size: 1.35rem; margin: 0 0 .5rem; }
+.phone-entry p { color: #525a67; }
+.phone-entry form { display: grid; gap: .65rem; margin-top: 1.5rem; }
+.phone-entry input { min-width: 0; border: 1px solid #bec4cd; border-radius: 9px; padding: .7rem; font: inherit; }
+.phone-entry form button, .phone-retry { min-height: 44px; border-radius: 9px; border: 0; padding: .65rem 1rem; background: #365fc3; color: #fff; font: inherit; cursor: pointer; }
+.phone-retry { display: inline-flex; align-items: center; padding-block: 0; text-decoration: none; }
