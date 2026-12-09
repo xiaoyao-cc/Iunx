@@ -10,8 +10,6 @@
 
 </div>
 
-Iunx 首字母是大写的 i，来自希腊语，取「远程操作」的寓意。
-
 | 我的设备 | 新会话 |
 |---|---|
 | ![设备列表](docs/screenshots/list.png) | ![新会话](docs/screenshots/home.png) |
