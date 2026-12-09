@@ -233,8 +233,12 @@ public class MainActivity extends Activity {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(this, 20), dp(this, 20), dp(this, 16), dp(this, 6));
-        header.addView(text(this, "Iunx", 20, INK, true),
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // The wordmark stands in for a title: a star sits at the corner of the x.
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.iunx_logo);
+        logo.setScaleType(ImageView.ScaleType.FIT_START);
+        logo.setContentDescription("Iunx");
+        header.addView(logo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         header.addView(addPill());
         root.addView(header);
 
