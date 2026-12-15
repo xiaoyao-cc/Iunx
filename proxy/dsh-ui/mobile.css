@@ -1,13 +1,15 @@
 :root { --phone-safe-top: max(25px, env(safe-area-inset-top, 0px)); --phone-bar: calc(49px + var(--phone-safe-top)); }
+.phone-fitted { --phone-safe-top: 0px; }
 html.phone-web, .phone-web body { height: 100%; overscroll-behavior: none; overflow: hidden; }
 .phone-web body { position: fixed; inset: 0; margin: 0; }
 .phone-web :is(#root, #app, [data-dsh-root]) { height: 100%; }
 .phone-web.phone-editing, .phone-web.phone-editing body { height: var(--phone-edit-height) !important; bottom: auto; }
-.phone-web header:has([class*="_titleRow"], [class*="_crumbs"]), .phone-web [class*="_leadingSeat"] { display: none !important; }
-.phone-web [class*="_scrollBody"] { padding-top: var(--phone-bar) !important; }
+.phone-web:not(.phone-session) header:has([data-conversation-header-leading], [class*="_titleRow"], [class*="_crumbs"]),
+.phone-web :is([data-shell-leading], [class*="_leadingSeat"]) { display: none !important; }
+.phone-web:not(.phone-session) :is([data-conversation-scroll], [class*="_scrollBody"]) { padding-top: var(--phone-bar) !important; }
 .phone-web [class*="_sidebarCol"] { padding-top: var(--phone-safe-top) !important; box-sizing: border-box; }
-.phone-web [class*="_composerSeat"] {
-  padding-inline: clamp(14px, 8vw, 40px) !important;
+.phone-web :is([data-composer-seat], [class*="_composerSeat"]) {
+  padding-inline: clamp(10px, 4vw, 32px) !important;
   padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
 }
 /* DSH gives the welcome-page draft a fixed 52px floor, sized for two 24px lines. The line height follows the font
@@ -19,7 +21,7 @@ html.phone-web, .phone-web body { height: 100%; overscroll-behavior: none; overf
   background: var(--phone-surface, #fff); color: var(--phone-ink, #16181d); border-bottom: 1px solid rgba(125,130,145,.18);
   font: 16px/1.3 Roboto, "Microsoft YaHei", system-ui, sans-serif;
 }
-#phone-bar[hidden] { display: none; }
+#phone-bar[hidden], #phone-bar button[hidden] { display: none; }
 #phone-bar button {
   display: inline-flex; align-items: center; justify-content: center; min-width: 44px;
   min-height: 44px; padding: 0 5px; background: transparent; border: 0; border-radius: 8px;
@@ -30,7 +32,22 @@ html.phone-web, .phone-web body { height: 100%; overscroll-behavior: none; overf
 #phone-bar :focus-visible, .phone-entry :focus-visible { outline: 2px solid #477ce1; outline-offset: 2px; }
 .phone-web .phone-attachment { color: inherit; }
 .phone-web .phone-attachment svg { width: 18px; height: 18px; }
-.phone-web .phone-attachment + button[hidden] { display: none !important; }
+/* Leave the middle of the bar to DSH's actual title, panel and overflow controls.
+   The header stays in flow so an extra row of view tabs also reserves its space. */
+.phone-session #phone-bar {
+  justify-content: space-between; pointer-events: none; background: transparent; border: 0;
+}
+.phone-session #phone-bar button { pointer-events: auto; }
+.phone-session #phone-bar strong { display: none; }
+.phone-session [data-slot="conversation.header"] header {
+  padding-top: calc(var(--phone-safe-top) + 9px);
+  padding-inline: 56px 20px;
+  min-height: var(--phone-bar);
+}
+.phone-session.phone-android [data-slot="conversation.header"] header { padding-right: 60px; }
+.phone-session [data-conversation-header-corner] { margin-right: 0; }
+.phone-session [data-slot="conversation.header"] [class*="_titleRow"] { padding-inline-start: 0; }
+.phone-session [data-slot="conversation.header"] [class*="_headerUtilities"] { margin-left: 6px; gap: 4px; }
 @media (prefers-color-scheme: dark) {
   .phone-android #phone-bar::before, .phone-android [class*="_sidebarCol"]::before {
     content: ""; position: absolute; inset: 0 0 auto; height: var(--phone-safe-top);

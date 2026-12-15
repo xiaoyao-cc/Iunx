@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -72,11 +73,13 @@ public class WebActivity extends Activity {
             }
         });
 
-        // The page draws its own phone bar below the status bar.
-        MainActivity.padSystemBars(web, false);
-
-        setContentView(web, new ViewGroup.LayoutParams(
+        // Resize the actual WebView when the IME opens or closes. Padding on the
+        // WebView itself can leave both JavaScript viewports at full height.
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        MainActivity.padSystemBars(frame, true);
+        setContentView(frame);
 
         String url = getIntent() != null ? getIntent().getStringExtra("url") : null;
         web.loadUrl(url == null || url.isEmpty() ? "http://127.0.0.1:8765/" : url);
@@ -93,6 +96,9 @@ public class WebActivity extends Activity {
     }
 
     public class Bridge {
+        @JavascriptInterface
+        public boolean handlesWindowInsets() { return true; }
+
         @JavascriptInterface
         public void goHome() {
             runOnUiThread(new Runnable() {

@@ -13,6 +13,7 @@ const css = new URL('./dsh-ui/mobile.css', import.meta.url)
 const js = new URL('./dsh-ui/mobile.js', import.meta.url)
 const forbiddenHeaders = ['connection', 'proxy-connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'te', 'trailer', 'transfer-encoding', 'upgrade']
 const indexAssets = '<link rel="stylesheet" href="/_phone/mobile.css"><script defer src="/_phone/mobile.js"></script>'
+const requiresLogin = () => process.env.IUNX_AUTH === 'dsh'
 
 export function dshOrigin(input) {
   const u = new URL(input)
@@ -99,11 +100,13 @@ function forwardHeaders(req, authority) {
   for (const key of ['forwarded', 'x-forwarded-host', 'x-forwarded-for', 'x-forwarded-proto', 'host', 'origin', 'cookie']) delete headers[key]
   headers.host = authority
   if (req.headers.origin) headers.origin = 'http://' + authority
-  // A session the phone obtained through the DSH sign-in page wins. Otherwise
-  // the desktop's own browser session is minted, so the phone never sees a login.
-  const own = (req.headers.cookie || '').split(';').map(s => s.trim()).filter(s => s.startsWith('dsh-auth-'))
+  // DSH 0.3 issues a separate cookie for approved devices and QR logins.
+  // Keep the phone's identity on HTTP requests and the multiplexed WebSocket.
+  const own = (req.headers.cookie || '').split(';').map(s => s.trim()).filter(s => /^dsh-(?:auth|remote)-[\w-]+=/.test(s))
   if (own.length) headers.cookie = own.join('; ')
-  else try { headers.cookie = sessionCookie(authority) } catch {}
+  else if (!requiresLogin()) {
+    try { headers.cookie = sessionCookie(authority) } catch {}
+  }
   return headers
 }
 
@@ -127,6 +130,7 @@ export class DshWeb {
   #preview
   #expires = 0
   constructor(origin = process.env.DSH_WEB_ORIGIN || null) {
+    if (process.env.IUNX_AUTH && !requiresLogin()) throw Error('IUNX_AUTH 只支持 dsh。使用默认免登录模式时请移除此变量。')
     if (origin) this.#configured = dshOrigin(origin)
   }
   async origin() {
@@ -162,7 +166,8 @@ export class DshWeb {
     }
     if (u.pathname === '/_phone/preview' || u.pathname === '/_phone/stream') {
       if (req.method !== 'GET') { res.writeHead(405); return res.end() }
-      const live = process.env.IUNX_PREVIEW === '0' ? null : await this.#previewer(req.socket.localPort)
+      // The native device list has no WebView cookies. Never expose a cover before DSH sign-in.
+      const live = process.env.IUNX_PREVIEW === '0' || requiresLogin() ? null : await this.#previewer(req.socket.localPort)
       // 503 while DSH is down or the live cover is switched off; the phone asks again.
       if (!live) { res.writeHead(503, { 'cache-control': 'no-store', 'retry-after': '1' }); return res.end() }
       if (u.pathname === '/_phone/stream') {
@@ -189,23 +194,24 @@ export class DshWeb {
     try { target = await this.origin() } catch { return unavailable(res) }
     const authority = new URL(target).host
     // Only a phone gets the mobile bar and styles; the preview browser asks for the page as the desktop shows it.
-    const index = req.method === 'GET' && !req.headers['x-dsh-preview'] && ['/', '/index.html'].includes(u.pathname)
+    const index = req.method === 'GET' && !req.headers['x-dsh-preview'] && ['/', '/index.html'].includes(u.pathname) &&
+      u.searchParams.get('login') !== 'qr'
     const headers = forwardHeaders(req, authority)
-    // Whether the phone brought its own session, which the host may prefer over the one minted here.
-    const own = (req.headers.cookie || '').split(';').some(s => s.trim().startsWith('dsh-auth-'))
     if (index) {
       headers['accept-encoding'] = 'identity'
       delete headers['if-none-match']; delete headers['if-modified-since']
     }
     const web = http.request(target + req.url, { method: req.method, headers }, async incoming => {
       const h = cleanHeaders(incoming.headers)
-      if (index && incoming.statusCode === 401) {
+      const html = /^text\/html\b/i.test(h['content-type'] || '')
+      // A 0.3 login page is a complete HTML document with its own CSP and pairing client.
+      // Keep the 401 status for the login client's fetch and HEAD checks.
+      if (index && incoming.statusCode === 401 && !html && !u.searchParams.has('token')) {
         incoming.resume()
-        if (!own) console.error('DSH 没有接受网关签发的会话，页面退回到登录链接。')
         return loginPage(res)
       }
       try {
-        if (index && incoming.statusCode === 200 && /^text\/html\b/i.test(h['content-type'] || '') && !h['content-encoding']) {
+        if (index && incoming.statusCode === 200 && html && !h['content-encoding']) {
           const content = (await shortBody(incoming, 4 * 1024 * 1024)).toString('utf8')
           const body = content.replace(/<\/head>/i, indexAssets + '</head>')
           delete h.etag; delete h['last-modified']; h['content-length'] = Buffer.byteLength(body); h['cache-control'] = 'no-store'
@@ -241,7 +247,7 @@ export class DshWeb {
       const web = http.get(target + '/?' + new URLSearchParams({ token }), { headers, timeout: 4000 }, response => {
         const cookies = response.headers['set-cookie'] || []
         response.resume()
-        if (![302, 303].includes(response.statusCode)) reject(Error('DSH 未接受登录链接。'))
+        if (![302, 303].includes(response.statusCode) || !cookies.some(cookie => /^dsh-auth-[\w-]+=[^;]+/.test(cookie))) reject(Error('DSH 未接受登录链接。'))
         else resolve(cookies)
       })
       web.on('timeout', () => web.destroy())

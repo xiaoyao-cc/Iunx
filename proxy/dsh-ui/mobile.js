@@ -3,6 +3,8 @@
   if (document.getElementById('phone-bar')) return
   document.documentElement.classList.add('phone-web')
   document.documentElement.classList.toggle('phone-android', Boolean(window.Iunx))
+  const fitted = window.Iunx?.handlesWindowInsets?.() === true
+  document.documentElement.classList.toggle('phone-fitted', fitted)
   const viewport = document.querySelector('meta[name="viewport"]')
   if (viewport && !viewport.content.includes('viewport-fit')) viewport.content += ', viewport-fit=cover, interactive-widget=resizes-content'
 
@@ -28,34 +30,41 @@
   document.body.append(bar)
 
   function toggle() {
-    return document.querySelector('[class*="_leadingSeat"] button') ||
+    return document.querySelector('button[data-sidebar-opener]') ||
+      document.querySelector('[class*="_leadingSeat"] button') ||
       document.querySelector('button[aria-label="打开侧边栏"],button[title="打开侧边栏"],button[aria-label="Open sidebar"],button[title="Open sidebar"]')
   }
   menu.addEventListener('click', () => toggle()?.click())
 
   const camera = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M9 3.5 7.6 5.5H5.5A2.5 2.5 0 0 0 3 8v9.5A2.5 2.5 0 0 0 5.5 20h13a2.5 2.5 0 0 0 2.5-2.5V8a2.5 2.5 0 0 0-2.5-2.5h-2.1L15 3.5H9Zm3 4.75a4.75 4.75 0 1 1 0 9.5 4.75 4.75 0 0 1 0-9.5Zm0 1.9a2.85 2.85 0 1 0 0 5.7 2.85 2.85 0 0 0 0-5.7Z"/></svg>'
   function attachCamera() {
-    const add = document.querySelector('button[aria-label="添加文件或调用指令"],button[aria-label="Add files or run commands"]')
-    const file = document.querySelector('input[type=file]')
-    if (!add || !file) return
-    if (add.previousElementSibling?.classList.contains('phone-attachment')) {
-      add.previousElementSibling.disabled = add.disabled
-      return
+    // Each composer has its own picker. Leave DSH's + menu and file types intact.
+    for (const file of document.querySelectorAll('[data-composer-card] input[type=file]')) {
+      const add = file.previousElementSibling
+      if (!add?.matches('button[aria-haspopup="listbox"]')) continue
+      let button = add.previousElementSibling
+      if (!button?.classList.contains('phone-attachment')) {
+        button = document.createElement('button')
+        button.className = add.className + ' phone-attachment'
+        button.type = 'button'
+        button.setAttribute('aria-label', '拍照或选图')
+        button.title = '拍照或选图'
+        button.innerHTML = camera
+        button.onclick = () => {
+          if (file.disabled) return
+          const accept = file.getAttribute('accept')
+          try {
+            if (!accept) file.accept = 'image/*'
+            file.click()
+          } finally {
+            if (accept === null) file.removeAttribute('accept')
+            else file.accept = accept
+          }
+        }
+        add.before(button)
+      }
+      if (button.disabled !== file.disabled) button.disabled = file.disabled
     }
-    const button = add.cloneNode(false)
-    button.removeAttribute('id')
-    button.classList.add('phone-attachment')
-    button.type = 'button'
-    button.setAttribute('aria-label', '拍照或选图')
-    button.title = '拍照或选图'
-    button.innerHTML = camera
-    button.onclick = () => {
-      const input = document.querySelector('input[type=file]')
-      if (!input) { add.click(); return }
-      input.accept = 'image/*'; input.removeAttribute('capture'); input.click()
-    }
-    add.before(button)
-    add.hidden = true
   }
   function sync() {
     // Keep the original light mobile appearance for "system". A chosen DSH theme wins.
@@ -65,7 +74,9 @@
       root.style.colorScheme = 'light'
     }
     const native = toggle()
-    menu.disabled = !native
+    menu.toggleAttribute('disabled', !native)
+    // The 0.3 header owns the session panel, its live activity indicator and view tabs.
+    root.classList.toggle('phone-session', Boolean(document.querySelector('[data-slot="conversation.header"] [data-session-panel-toggle]')))
     const sidebar = document.querySelector('[class*="_sidebarCol"]')
     const rect = sidebar?.getBoundingClientRect()
     const drawer = document.querySelector('[data-sidebar-drawer]')
@@ -87,16 +98,18 @@
   }
   new MutationObserver(schedule).observe(document.body, { subtree: true, childList: true, characterData: true })
   new MutationObserver(schedule).observe(document.documentElement, { subtree: true, attributes: true,
-    attributeFilter: ['data-sidebar-collapsed', 'data-sidebar-drawer', 'data-ds-theme-source', 'data-ds-dark-theme'] })
+    attributeFilter: ['data-sidebar-collapsed', 'data-sidebar-drawer', 'data-ds-theme-source', 'data-ds-dark-theme', 'disabled'] })
   window.addEventListener('resize', schedule)
   window.addEventListener('hashchange', schedule)
   document.addEventListener('transitionend', schedule, true)
-  // Edge-to-edge Android shells sometimes leave both viewport APIs at full height
-  // under the IME. Reflow the genuine DSH page so its own composer stays reachable.
+  sync()
+  // Iunx 1.13+ resizes the WebView itself. Only older Android shells need
+  // a fallback when both viewport APIs stay at full height under the IME.
+  if (fitted || !window.Iunx) return
   let restingHeight = innerHeight, imeTimer
   function fitEditor() {
     const root = document.documentElement
-    if (!window.Iunx || !document.activeElement?.closest('[data-composer-input="true"]')) {
+    if (!document.activeElement?.closest('[data-composer-input]')) {
       root.classList.remove('phone-editing')
       restingHeight = innerHeight
       return
@@ -114,5 +127,4 @@
   window.visualViewport?.addEventListener('resize', afterKeyboard)
   navigator.virtualKeyboard?.addEventListener('geometrychange', afterKeyboard)
   window.addEventListener('orientationchange', afterKeyboard)
-  sync()
 })()

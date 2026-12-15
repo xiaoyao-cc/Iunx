@@ -82,6 +82,7 @@ public class MainActivity extends Activity {
     static final int ONLINE = Color.rgb(52, 199, 89);
 
     private static final int REQ_COVER = 2001;
+    private static final long HEALTH_EVERY = 5000L;   // ms, only while the device list is visible
     private static final long PREVIEW_EVERY = 3000L;  // ms: the least between two attempts to reach a gateway's live stream
     private static final long PREVIEW_STALE = 8000L;  // ms: a frame older than this gives way to the static cover
     private static final long PREVIEW_RETRY = 5000L;  // ms: how long to wait after a gateway dropped the stream
@@ -94,6 +95,8 @@ public class MainActivity extends Activity {
     /** Address to whether its gateway answered. An address that is absent has not been checked yet. */
     private final Map<String, Boolean> online = new ConcurrentHashMap<String, Boolean>();
     private final Set<String> probing = ConcurrentHashMap.newKeySet();
+    private long nextHealthCheck;
+    private String pendingOpen;
     private final LruCache<String, Bitmap> covers = new LruCache<String, Bitmap>(8 << 20);
     /** What the last render() drew. The probes report in one by one, and a report that moves nothing must not rebuild the list. */
     private String drawn = "";
@@ -145,12 +148,15 @@ public class MainActivity extends Activity {
         Bitmap frame; // the frame on screen now, which goes back to the pool once it has been replaced
     }
 
-    /** Once a second: make sure every online computer's live stream is open, a new attempt a few seconds after one ended. */
-    private final Runnable previewTick = new Runnable() {
+    /** Refresh gateway status even if the computer starts after the phone, independently of live covers. */
+    private final Runnable deviceTick = new Runnable() {
         @Override public void run() {
             if (!foreground) return;
             long now = SystemClock.elapsedRealtime();
+            boolean refresh = now >= nextHealthCheck;
+            if (refresh) nextHealthCheck = now + HEALTH_EVERY;
             for (Server s : Server.load(prefs)) {
+                if (refresh) check(s);
                 Long asked = previewAsked.get(s.address()), retry = previewRetry.get(s.address());
                 boolean due = Boolean.TRUE.equals(online.get(s.address())) && !streaming.contains(s.address())
                         && (asked == null || now - asked >= PREVIEW_EVERY) && (retry == null || now >= retry);
@@ -219,17 +225,23 @@ public class MainActivity extends Activity {
                 int types = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()
                         | (withKeyboard ? WindowInsets.Type.ime() : 0);
                 Insets bars = insets.getInsets(types);
+                if (top == bottom) {
+                    v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                    // The frame already fits these insets. Do not apply them again inside WebView.
+                    return new WindowInsets.Builder(insets).setInsets(types, Insets.NONE).build();
+                }
                 upper = bars.top;
                 lower = bars.bottom;
             } else {
                 upper = insets.getSystemWindowInsetTop();
                 lower = insets.getSystemWindowInsetBottom();
+                if (top == bottom) {
+                    v.setPadding(insets.getSystemWindowInsetLeft(), upper, insets.getSystemWindowInsetRight(), lower);
+                    return insets.replaceSystemWindowInsets(0, 0, 0, 0);
+                }
             }
-            if (top == bottom) top.setPadding(0, upper, 0, lower);
-            else {
-                top.setPadding(0, upper, 0, 0);
-                bottom.setPadding(0, 0, 0, lower);
-            }
+            top.setPadding(0, upper, 0, 0);
+            bottom.setPadding(0, 0, 0, lower);
             return insets;
         });
     }
@@ -295,15 +307,16 @@ public class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         render();
-        checkAll();
-        ui.removeCallbacks(previewTick);
-        ui.post(previewTick);
+        nextHealthCheck = 0;
+        ui.removeCallbacks(deviceTick);
+        ui.post(deviceTick);
     }
 
     @Override
     protected void onPause() {
         foreground = false;
-        ui.removeCallbacks(previewTick);
+        pendingOpen = null;
+        ui.removeCallbacks(deviceTick);
         for (HttpURLConnection stream : streams.values()) stream.disconnect();
         super.onPause();
     }
@@ -354,22 +367,27 @@ public class MainActivity extends Activity {
         body.addView(tail, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(this, 12)));
     }
 
-    /** Asks every saved computer's gateway whether it is up. The last known answer stays on screen until a new one arrives. */
-    private void checkAll() {
-        for (final Server s : Server.load(prefs)) {
-            if (!probing.add(s.address())) continue;
-            new Thread(() -> {
-                boolean up = false;
-                try {
-                    up = probe(s.host, s.port);
-                } catch (Exception ignored) {}
-                probing.remove(s.address());
-                online.put(s.address(), up);
-                ui.post(() -> {
-                    if (!isFinishing() && !isDestroyed()) render();
-                });
-            }, "probe-" + s.host).start();
-        }
+    /** A tap joins an ongoing health check. Only the last tapped card can open a page. */
+    private void check(Server s) {
+        String address = s.address();
+        if (!probing.add(address)) return;
+        new Thread(() -> {
+            boolean up = false;
+            try { up = probe(s.host, s.port); } catch (IOException ignored) {}
+            final boolean reachable = up;
+            ui.post(() -> {
+                probing.remove(address);
+                if (isFinishing() || isDestroyed()) return;
+                online.put(address, reachable);
+                if (!foreground) return;
+                render();
+                if (address.equals(pendingOpen)) {
+                    pendingOpen = null;
+                    if (reachable) openUrl(s.url());
+                    else showAwayNotice();
+                }
+            });
+        }, "probe-" + s.host).start();
     }
 
     /** This computer's newest frame if it is still fresh, else null. */
@@ -617,7 +635,7 @@ public class MainActivity extends Activity {
         FrameLayout cover = new FrameLayout(this);
         ImageView image = new ImageView(this);
         // A copy, because the frame itself is decoded into again a moment later.
-        Bitmap shot = liveFrame(s), photo = shot != null ? shot.copy(Bitmap.Config.RGB_565, false) : covers.get(s.address());
+        Bitmap shot = up ? liveFrame(s) : null, photo = shot != null ? shot.copy(Bitmap.Config.RGB_565, false) : covers.get(s.address());
         if (photo == null && coverFile(s).isFile()) {
             photo = BitmapFactory.decodeFile(coverFile(s).getPath());
             covers.put(s.address(), photo);
@@ -629,13 +647,13 @@ public class MainActivity extends Activity {
         }
         cover.addView(image, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         if (state == null) cover.addView(badge("检测中", false));
-        else {
+        else if (up) {
             // Both tags exist from the start, so a screenshot arriving later only flips them.
             LiveSpot spot = new LiveSpot();
             spot.cover = image;
             spot.online = badge("在线", true);
             spot.live = badge("实时", true);
-            spot.online.setVisibility(shot == null && up ? View.VISIBLE : View.GONE);
+            spot.online.setVisibility(shot == null ? View.VISIBLE : View.GONE);
             spot.live.setVisibility(shot == null ? View.GONE : View.VISIBLE);
             cover.addView(spot.online);
             cover.addView(spot.live);
@@ -669,11 +687,8 @@ public class MainActivity extends Activity {
         card.addView(chevron, arrow);
 
         card.setOnClickListener(v -> {
-            // An offline computer does not open: the notice says so instead of a page that cannot load.
-            if (Boolean.FALSE.equals(state)) {
-                showAwayNotice();
-                checkAll();
-            } else openUrl(s.url());
+            pendingOpen = s.address();
+            check(s);
         });
         card.setOnLongClickListener(v -> {
             showMenu(s);
@@ -748,8 +763,10 @@ public class MainActivity extends Activity {
         notice.setElevation(dp(this, 6));
         notice.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         notice.addView(text(this, "( ˘ω˘ )zzZ", 13, MUTED, false));
-        notice.addView(text(this, "该设备已离线", 14, INK, true), margins(this, 10, 0, 0, 0));
-        notice.setContentDescription("该设备已离线");
+        LinearLayout hint = column(this, 0);
+        hint.addView(text(this, "未连上电脑网关", 14, INK, true));
+        hint.addView(text(this, "检查 Wi-Fi，并在电脑上运行 start.bat", 12, MUTED, false));
+        notice.addView(hint, margins(this, 10, 0, 0, 0));
         return notice;
     }
 
@@ -760,6 +777,7 @@ public class MainActivity extends Activity {
     }
 
     private void showMenu(final Server s) {
+        pendingOpen = null;
         final boolean hasCover = coverFile(s).isFile();
         new AlertDialog.Builder(this).setTitle(s.name)
                 .setItems(new String[]{"重新检测", hasCover ? "移除封面" : "选择封面", "删除这台电脑"}, new DialogInterface.OnClickListener() {
@@ -915,6 +933,7 @@ public class MainActivity extends Activity {
     }
 
     private void showAddDialog(Server existing) {
+        pendingOpen = null;
         LinearLayout form = column(this, 22);
         form.addView(text(this, "电脑地址", 13, MUTED, true));
         final EditText address = new EditText(this);

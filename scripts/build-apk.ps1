@@ -4,8 +4,8 @@ param(
     [string]$SdkRoot = "C:\Android\Sdk",
     [string]$OutDir = "D:\ai_temp_files\iunx-build",
     [string]$Keystore = "D:\ai_temp_files\android-build\app\debug.keystore",
-    [string]$VersionName = "1.12",
-    [int]$VersionCode = 13
+    [string]$VersionName = "1.13",
+    [int]$VersionCode = 14
 )
 
 $ErrorActionPreference = "Stop"

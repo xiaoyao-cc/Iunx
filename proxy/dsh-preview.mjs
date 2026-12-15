@@ -166,8 +166,9 @@ export class Preview {
   watch(url, response) {
     this.#watchers.add(response)
     response.on('close', () => {
-      this.#watchers.delete(response)
-      if (!this.#watchers.size) this.#halt()
+      if (!this.#watchers.delete(response) || this.#watchers.size) return
+      this.#halt()
+      this.#keep()
     })
     if (this.#frame) this.#send(response, this.#frame.data)
     else response.flushHeaders()
@@ -323,7 +324,8 @@ export class Preview {
   // The browser stays up while someone is watching or has just asked; a minute later it is closed.
   #keep() {
     clearTimeout(this.#idle)
-    this.#idle = setTimeout(() => this.#close(), IDLE).unref()
+    // An open stream is a viewer, even when the desktop image has not changed.
+    if (!this.#watchers.size) this.#idle = setTimeout(() => this.#close(), IDLE).unref()
     this.#clock ??= setInterval(() => {
       // A still page paints nothing, so the last picture is repeated to show the stream is alive. It also keeps
       // a phone waiting through the moment the page is being moved to another session.

@@ -1,4 +1,5 @@
 import http from 'node:http'
+import { isIPv4 } from 'node:net'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
@@ -10,6 +11,8 @@ import { DshWeb } from './dsh-web.mjs'
 const port = () => Number(process.env.IUNX_PORT || 8765)
 
 export function startMobileServer() {
+  const phone = process.env.IUNX_PHONE_IP
+  if (phone && !isIPv4(phone)) throw Error('IUNX_PHONE_IP 需要填写手机的 IPv4 地址。')
   const web = new DshWeb()
   const server = http.createServer((req, res) => {
     if (req.url === '/_phone/health') {
@@ -18,10 +21,15 @@ export function startMobileServer() {
     }
     return web.handle(req, res)
   })
+  // Optional single-phone access. Keep loopback for the local preview browser.
+  if (phone) server.on('connection', socket => {
+    if (socket.remoteAddress !== phone && socket.remoteAddress !== socket.localAddress) socket.destroy()
+  })
   server.on('upgrade', web.upgrade.bind(web))
   server.once('error', e => { console.error('Iunx 手机服务启动失败：' + e.message); process.exitCode = 1 })
   server.listen(port(), '0.0.0.0', () => {
     console.log('Iunx 手机服务已启动，手机 App 里填 电脑IP:' + server.address().port)
+    if (phone) console.log('仅允许本机和手机 ' + phone + ' 连接。')
   })
   const stop = () => { server.close(); server.closeAllConnections() }
   process.once('SIGINT', stop)
