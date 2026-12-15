@@ -8,7 +8,7 @@
 
 在 Android 手机上使用电脑里的 DeepSeek Harness
 
-**Iunx 1.13 已适配 DSH 最新预发布版 `0.3.0-rc.2`，并于 2026 年 12 月 15 日通过 Android 真机验证。**
+**Iunx 1.13 已适配 DSH 最新预发布版 `0.3.0-rc.2`**
 
 </div>
 
